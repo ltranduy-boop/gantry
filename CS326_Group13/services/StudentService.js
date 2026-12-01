@@ -40,20 +40,14 @@ export const get_student = async (currUser) => {
   const students = (await getAll()).map(toStudentDto);
   return Ok(students);
 };
-/*
-const findStudentByID = async (id) => {
-  const students = await getAll();
-  const entry = students.find((s) => s.id === id);
-  return entry ? Some(entry) : None;
-};
-*/
+
 export const createStudent = async (data) => {
   const result = validateInput(data);
   if (!result.ok) return result;
 
   const students = (await getAll()).map(toStudentDto);
   if (students.some((s) => s.name === result.value.name)) {
-    return Err({ status: 404, message: "Student already exists" });
+    return Err({ status: 409, message: "Student already exists" });
   }
   const result2 = await create(data);
   return Ok(toStudentDto(result2));
@@ -75,7 +69,7 @@ export const updateStudent = async (id, data, currUser) => {
       (s) => s.name === result.value.name && String(s.id) !== String(id)
     )
   ) {
-    return Err({ status: 404, message: "Student already exists" });
+    return Err({ status: 409, message: "Student already exists" });
   }
   const result2 = await updateById(id, data);
   return Ok(toStudentDto(result2));
@@ -92,6 +86,9 @@ export const deleteStudent = async (id, currUser) => {
   //const students = await getAll();
   const found = await findById(id);
   if (!found) return Err({ status: 404, message: "Student not found" });
+
+  //block admin from deleting their own account
+  if (currUser.id === String(found._id)) return Err({ status: 403, message: "Admin record cannot be deleted." });
 
   const result2 = await removeById(id);
   return Ok(result2);

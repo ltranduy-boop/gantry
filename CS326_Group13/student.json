@@ -6,5 +6,20 @@
   {
     "name": "Administrator",
     "major": "CS"
-  }
+  },
+  { "name": "Alex", "major": "CS" },
+  { "name": "Linh", "major": "Math" },
+  { "name": "Jordan", "major": "Chem" },
+  { "name": "Minh", "major": "CS" },
+  { "name": "Taylor", "major": "Biology" },
+  { "name": "An", "major": "Chem" },
+  { "name": "Morgan", "major": "CS" },
+  { "name": "Thao", "major": "History" },
+  { "name": "Casey", "major": "History" },
+  { "name": "Huy", "major": "CS" },
+  { "name": "Riley", "major": "Math" },
+  { "name": "Mai", "major": "Math" },
+  { "name": "Jamie", "major": "CS" },
+  { "name": "Quang", "major": "Chem" },
+  { "name": "Avery", "major": "Math" }
 ]

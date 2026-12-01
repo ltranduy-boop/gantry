@@ -38,8 +38,9 @@ Clone the repository
 - "git clone https://github.com/Hanayuki19/CS326_Group13.git"
   Install dependencies
 - "npm install"
+- "npm install bcrypt"
   Configure Environment Variables
-- Follow instruction from .env.example file and make sure MONGO_URI, SESSION_SECRET, Admin_password, and Student_password are configured
+- Follow instruction from .env.example file and make sure MONGODB_URI, SESSION_SECRET, Admin_password, and Student_password are configured
 - "touch .env"
 - Open the .env file and configs using instruction from .env.example
 
@@ -54,10 +55,33 @@ Inside your Gantry docker development environment, run these in order:
 To verify that the server is responding:
 Open your browser and go to "http://localhost:3000/health"
 
+- To fill in our sample, first, create ".env" file with the directory "./CS326_Group13/.env".
+- Inside the file, add values for MONGODB_URI, SESSION_SECRET, Admin_password, Student_password. Check our .env.example file for more details.
+- The application requires all four values to be setup to use it, missing at least one of those will not allow the application to run.
+- MONGODB_URI: environment variable about MongoDB connection string
+- SESSION_SECRET:
+- Admin_password: Password for admin account
+- Student_password: Password for student account
+Note: Our seed only accepts one admin and one student account at the start.
+
+  Here is an example of .env:
+
+```text
+MONGODB_URI = "mongodb://dev:devpassword@mongo:27017/devdb?authSource=admin"
+SESSION_SECRET = "abc"
+Admin_password = "1234"
+Student_password = "1234"
+```
+
+- Then, "npm run seed" to insert our sample of accounts
+- There are only two main accounts with different roles.
+- To login as a student, we have "Username: remi, Password: 1234"
+- To login as an admin, we have "Username: Administrator, Password: 1234"
+
 ## Running Jest test
 
 - "npm test" (start the test)
-- You should see 3 different tests and 28 test cases with all "passed" status
+- You should see 4 different tests and 40 test cases with all "passed" status
 
 ## System Diagram
 
@@ -72,20 +96,43 @@ Open your browser and go to "http://localhost:3000/health"
        (via HTMX)       HX-Redirects
            v                 |
 +------------------------------------+
-|           Routes Layer             |
-|  - Maps URL paths to controllers   |
+|             server.js              |
+| - Configures Express and EJS       |
+| - Connects Mongoose to MongoDB     |
+| - Serves static files, parses body |
+| - Mounts routers and error handler |
 +------------------------------------+
-           |                 ^
-           v                 |
+           |
+           v
++------------------------------------+       +------------------------------------+
+|          Middleware Layer          |       |           Session Store            |
+| - express-session in server.js     |<----->| - connect-mongo in server.js       |
+|   loads and saves req.session      |       | - Stores sessions in MongoDB       |
+| - middleware/attachUser.js         |       | - Uses the same MONGODB_URI        |
+|   reads session.userId, loads user  |       +------------------------------------+
+|   through authRepository.js, then  |
+|   sets req.user / res.locals.user  |
++------------------------------------+
+           |
+           v
++------------------------------------+       +------------------------------------+
+|           Routes Layer             |       |       Route Middleware             |
+| - Maps URL paths to controllers    |------>| - middleware/requireLogin.js       |
+|                                    |       | - Checks req.user on protected     |
++------------------------------------+       |   routes; redirects or sends 401   |
+           |                                +------------------------------------+
+           | Public routes         If logged in | 
+           |                 |------------------|
+           v                 v
 +------------------------------------+         +------------------------------------+
 |         Controllers Layer          |         |        EJS and partials            |
 |  - Calls services                  | ------->| - Generate pages, links,           |
 |  - Renders EJS / partials          | renders |   login/register, and              |
-|  - Start/end sessions cookies      |
+|  - Start/end sessions cookies      |         |                                    |
 |  created                           |         |   other functions for              |
 +------------------------------------+         |   web rendering.                   |
            |                 ^                 +------------------------------------+
-           |                 |
+           |                 |                                                       
            v                 |
 +------------------------------------+
 |                DTOs                |
@@ -178,6 +225,12 @@ Submitting
 
 - Submitting the edit form creates a `PUT /students/:id` request with an updated Name and Major. The backend will validate the request and update to MongoDB Student Schema. Then, the page will update to show the new information.
 
+## Layered Authentication, Sessions, and Auth-Aware Navigation
+
+**What changed:** Login and registration are now in their own auth layers (`models`, `repositories`, `services`, `controllers`, `routes`, and `dtos/userDto.js`) and we used session-based authentication with `express-session`, `connect-mongo`, and `bcrypt` password hashing. We chose server-side sessions so logins survive server restarts and logging out revokes access immediately. On each request, `attachUser` loads the signed-in user without exposing password hashes, and `requireLogin` blocks logged-out requests to private routes (`/students`, `POST /reviews`, and `POST`/`DELETE /members`). We also added `POST /logout` and `GET /me`, converted the Home page to `views/about.ejs`, and shared `partials/header_auth.ejs` so every page shows login status.
+
+**How to see it:** Follow the [Getting Started](#Getting-Started) section to set up `.env`, seed the database, and start the server. Visit `/register` to create a student account (or `/login` to sign in) and confirm the header shows `Signed in as <Username>` and **Log out** on every page. Restart the server and refresh to see that your session persists in MongoDB, then click **Log out** to clear it. To test authorization, visit `/students` while logged out and it should redirect to `/login`. Next, log in as a `student` to confirm you can view and edit your own profile but get a `403` on `/students`, another student's ID, or `DELETE /students/:id`. Finally, log in as an `admin` to view the full student list and delete records.
+
 ## Design Decisions (Sprint 2)
 
 **Central error middleware (Mahish Mistry).** Every async route handler is wrapped in `asyncHandler`, and all failures end in one error handling middleware in `server.js` that returns JSON with a status code; controllers never catch errors themselves. The credible alternative was a try/catch in each controller function. We shipped the middleware version because `app.js` and `reviews.js` read `{ error }` from every failed response, and one middleware is the only way to guarantee that shape for errors nobody anticipated, such as malformed JSON rejected by `express.json()` or a missing data file. Per controller try/catch would have duplicated the same error to JSON code in every controller, and any controller that forgot it would crash the server on a failed `await`.
@@ -200,7 +253,7 @@ Submitting
 
 **Building up MongoDB repository layer (Long Tran)** I followed the sprint 03 instruction to replace every file-based repository by MongoDB repository and updated the dto folder. The benefits for this replacement is that the methods of my repository layer are more diverse (from getAll and save to findById, updateById,...). My decision is to replace some service layers' structures by these methods. However, since some service's files use multiple repository files, I have spent a really long time struggling (traumatizing) to change the structures and debug code. Another alternative that I have come up with is to merge some unecessary repository files into one, such as merging credential schema and student schema into one. However, I did not do this because there are some methods that only use Credential model. This means that if I merge them, I have to change all the structures of layers. Thus, I decided to synchronize some information between student model and credential model. Since I worked with backend clients (Repository, Service layers), I did not interact with HTMX layers. In the repository layer, I added getAll(), delete(), and create() methods for Member MongoDB model and findById(), update(), and create() methods for Credential. i did same one for the Student MongoDB model on the Student repository as well. The schemas of Student and Credential are roughly similar, the former has name and major whereas the later has username, Fullname, password, major, and role. For the member schema, I added name and username fields.
 
-**HTMX row deletion (Chloe Le)**. For the HTMX delete button, I decided to have the server return an empty response and use `hx-target="closest li"` with `hx-swap="outerHTML"` to remove that one specific row. A credible alternative would have been having the database gather all the remaining records and return a fully re-rendered <ul> list partial to swap out the entire container. Reloading the whole list guarantees the screen matches the database, but removing just the single row is better for performance. The alternative would have made the database run an extra search query and would have wasted network data every single time someone clicks delete.
+**HTMX row deletion (Chloe Le)**. For the HTMX delete button, I decided to have the server return an empty response and use `hx-target="closest li"` with `hx-swap="outerHTML"` to remove that one specific row. A credible alternative would have been having the database gather all the remaining records and return a fully re-rendered `<ul>` list partial to swap out the entire container. Reloading the whole list guarantees the screen matches the database, but removing just the single row is better for performance. The alternative would have made the database run an extra search query and would have wasted network data every single time someone clicks delete.
 
 **Tailwind utility classes in the markup instead of a stylesheet (Mahish Mistry).** For the restyle I put Tailwind utility classes directly on the elements in every view, and the same class strings in `app.js` and `reviews.js` for the rows they build on the client. The credible alternative was to keep a hand-written `public/style.css` (or Tailwind `@apply` component classes like `.btn` and `.row`) and give elements short class names. I shipped the utility version because the same student row is now produced in three places in this app: server-rendered in `students.ejs`, built by `app.js` after an add, and returned as the `student_row.ejs` partial after an HTMX request. With utilities, each of those carries its own complete styling, so a row looks identical whichever path made it, and the `sm:flex-row` breakpoint that stacks rows at 375 px and lines them up at 1280 px lives on the element it affects. The stylesheet alternative would have cost us a fourth place to keep in sync: a class name typo in `app.js` or `student_row.ejs` would silently produce an unstyled row, the responsive layout would need hand-written media queries, and every teammate touching a view would have to know which rules in `style.css` applied to it.
 
@@ -209,4 +262,21 @@ Submitting
 **Using Password Hashing for login/signup and initialize secrets in .env (Minh Le)**. I followed the instruction from Sprint 4 to add password hashing to login/signup layer with bcrypt instead of comparing stored plaintext passwords in MongoDB. I also moved some of the hard-coded configuration like MONGO_URI, session secret, and seed passwords from server.js and seed.js into environment variables .env, also requiring those to be initialized in .env before allowing the application to run. I then added password hashing to Long's seed.js to respect my decision of using Password Hashing in all layers. One credible alternative is to provide shared configurations defaults through environment variables .env.
 One advantages of this approach is that it making fresh clone from Git faster to run and initialize. However, it's a nightmare from a security standpoint because "attacker" can just try those defaults and login into other server as a admin (and making tweaks that the admins didn't want) if we were to deploy this in production.
 For my shipped version, the hashed password being used in the auth layer and seed.js with secrets created in .env making sure that none of the security problems should exists, given that the new admin that clone and use this app configure their custom database, port, password, and admin or student seed password creation correctly. Also, the hashed password means that other people who obtain database record can't just try to login as other users on their behalf, which is great.
+  
 **Building tests for service layer (Long Tran)**. I followed my friends' code logic to change and built tests to check if they satisfy our expectations. One alternative that I can do is to build tests for the controller. Technically, controller controls all services, meaning that testing this layer give a broader coverage. However, this approach is not a good idea in our case, since controller layer also connects to the HTMX, which we cannot fully test by jest (we need to include curl and testing on the browser as well). Another drawback is that each of our controller file contains imports from many files in repositories files (more that 2 services files). Hence, the time-cost for building every edge case is really high. Thus, I decided to build tests for service layer, which can only cover the service layer and repository layer, but the tests are easily comprehensive. For these tests, I mocked the repository, even a part of services, to control the resource that the services use and check if the status is appropriate based on our expectations.
+
+**Using server-side sessions instead of tokens (Chloe Le)** I followed the unit's session setup (`express-session` and `connect-mongo`) without weighing other options at the time. The credible alternative was tokens (JWTs), which store a user's ID and role inside a signed browser token so the server skips a database check on each request. Sessions are the better fit for our app. Logging out deletes the session from MongoDB right away which cuts off access across every open tab. Checking the database on each request allows role changes and deleted accounts to take effect immediately while logins still survive server restarts. Tokens would have saved that lookup, but at the cost that a token stays valid until it expires. So, logging out or demoting an admin would not revoke access right away. Fixing that would require token refreshes or a list of blocked tokens in MongoDB, which adds more parts to test and maintain and brings back the database that lookup tokens were meant to avoid.
+
+  
+## Accessibility (Sprint 4)
+
+**What changed.** Every page can now be used with the keyboard alone and read with a screen reader.
+
+- **Labels.** Every input has a real `<label for>` (visually hidden with `sr-only`) and a matching `id`. In the edit form the ids include the student id (`edit-name-<id>`), so a label never points at another row. The View, Edit, and Delete controls carry the student's name in `aria-label`.
+- **Contrast.** All text is at least 4.5:1 at rest and on hover. Placeholder text was the one failure (3.35:1) and is now stone-600 (7.6:1), set in `src/input.css`. Delete moved from red-600 to red-700 and Cancel from stone-500 to stone-600 for more margin.
+- **Live status.** `views/partials/status.ejs` puts an empty `#status` (`role="status"`, `aria-live="polite"`) on every page from first load. The server appends an out-of-band copy (`partials/status_oob.ejs`, `hx-swap-oob="innerHTML"`) saying "Student added.", "Student saved.", or "Student deleted.". The `htmx-config` meta tag in `partials/head.ejs` routes 4xx/5xx response bodies into `#status`, so errors are announced too.
+- **Focus.** `public/focus.js` remembers the focused element before each htmx request and afterwards restores focus to it, to its replacement with the same `id`, to the element named in its `data-focus-after` attribute, or to the `#entries` list (after a delete). Edit moves focus into the name field; Save and Cancel return it to that row's Edit button.
+- **Shortcut.** Alt+Shift+N focuses the name field of the add-student form.
+- **Edit form.** Edit, Save, and Cancel are server-rendered: `GET /students/:id/edit` returns `partials/student_edit.ejs` and `GET /students/:id/row` returns the row again.
+
+**How to see it.** Log in as an admin, open `/students`, and put the mouse away: Alt+Shift+N, type a name and major, Enter; Tab to Edit, Enter, change the name, Enter; Tab to Delete, Enter. With a screen reader running, each step is announced from the status line under the form.
