@@ -26,7 +26,7 @@ jest.unstable_mockModule("../repositories/authRepository.js", () => ({
   updateById: jest.fn(),
 }));
 jest.unstable_mockModule("../services/StudentService.js", () => ({
-  createStudent: jest.fn((data) => ({ ok: true, value: { id: 2 } })),
+  createStudent: jest.fn((data) => ({ ok: true, value: { id: "2" } })),
 }));
 jest.unstable_mockModule("bcrypt", () => ({
   default: {
@@ -37,6 +37,7 @@ jest.unstable_mockModule("bcrypt", () => ({
 }));
 
 const repo = await import("../repositories/authRepository.js");
+const service = await import("../services/StudentService.js");
 const { register, login, getUserById } =
   await import("../services/authService.js");
 
@@ -47,6 +48,8 @@ afterEach(() => {
   repo.findByUsername.mockReturnValue(null);
   repo.findById.mockReset();
   repo.findById.mockReturnValue(null);
+  service.createStudent.mockReset();
+  service.createStudent.mockReturnValue({ ok: true, value: { id: "2" } });
 });
 
 test("register rejects data with lack of field", async () => {
@@ -151,10 +154,16 @@ test("3 functions work normally", async () => {
     Password: "abc",
     Username: "FullName",
     Major: "CS",
-    role: "admin",
   };
   const resultRegister = await register(user);
   expect(resultRegister.ok).toBe(true);
+  expect(resultRegister.value).toEqual({
+    id: "2",
+    Username: "FullName",
+    name: "lp",
+    major: "CS",
+    role: "student",
+  });
 
   repo.findByUsername.mockReturnValueOnce({
     _id: "xyz",
@@ -162,10 +171,17 @@ test("3 functions work normally", async () => {
     passwordHash: "abc",
     Username: "FullName",
     Major: "CS",
-    role: "admin",
+    role: "student",
   });
   const resultLogin = await login({ Username: "Fullname", Password: "abc" });
   expect(resultLogin.ok).toBe(true);
+  expect(resultLogin.value).toEqual({
+    id: "xyz",
+    name: "lp",
+    Username: "FullName",
+    major: "CS",
+    role: "student",
+  });
 
   repo.findById.mockReturnValueOnce({ _id: "xyz", ...user });
   const resultUser = await getUserById("xyz");
@@ -175,6 +191,6 @@ test("3 functions work normally", async () => {
     Username: "FullName",
     name: "lp",
     major: "CS",
-    role: "admin",
+    role: "student",
   });
 });
