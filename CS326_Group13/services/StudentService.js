@@ -75,8 +75,14 @@ export const updateStudent = async (id, data, currUser) => {
   const result2 = await updateById(id, data);
   const change_FullName_in_credential = await authRepository.updateById(id, {
     FullName: data.name,
+    Major: data.major,
   });
-  if(!change_FullName_in_credential) return Err({staus:500, message: "Attempted changing the name in student's account, but failed! The credential with this id does not exist"});
+  if (!change_FullName_in_credential)
+    return Err({
+      status: 500,
+      message:
+        "Attempted changing the name in student's account, but failed! The credential with this id does not exist",
+    });
   return Ok(toStudentDto(result2));
 };
 
@@ -97,6 +103,14 @@ export const deleteStudent = async (id, currUser) => {
     return Err({ status: 403, message: "Admin record cannot be deleted." });
 
   const result2 = await removeById(id);
+  const delete_matching_account_in_credential =
+    await authRepository.removeById(id);
+  if (!delete_matching_account_in_credential)
+    return Err({
+      status: 500,
+      message:
+        "Attempted changing the name in student's account, but failed! The credential with this id does not exist",
+    });
   return Ok(result2);
 };
 

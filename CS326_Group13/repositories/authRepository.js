@@ -10,3 +10,7 @@ export const create = async (data) =>
 
 export const updateById = async (id, data) =>
   Credentials.findByIdAndUpdate(id, data, { new: true }).lean();
+
+export const removeById = async (id) => {
+  await Credentials.findByIdAndDelete(id);
+};

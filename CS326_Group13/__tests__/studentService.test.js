@@ -10,9 +10,11 @@ jest.unstable_mockModule("../repositories/StudentRepository.js", () => ({
 }));
 jest.unstable_mockModule("../repositories/authRepository.js", () => ({
   updateById: jest.fn((id, data) => ({ _id: id, FullName: data.name })),
+  removeById: jest.fn((id) => ({ _id: id })),
 }));
 
 const repo = await import("../repositories/StudentRepository.js");
+const service = await import("../repositories/authRepository.js");
 const {
   get_student,
   createStudent,
@@ -26,6 +28,13 @@ afterEach(() => {
   repo.getAll.mockReturnValue([]);
   repo.findById.mockReset();
   repo.updateById.mockReset();
+  service.updateById.mockReset();
+  service.updateById.mockImplementation((id, data) => ({
+    _id: id,
+    FullName: data.name,
+  }));
+  service.removeById.mockReset();
+  service.removeById.mockImplementation((id) => ({ _id: id }));
 });
 
 //start of get_student test
@@ -387,6 +396,107 @@ test("updateStudent should reject when role is neither admin nor student", async
   expect(res.error.status).toBe(403);
 });
 
+test("when the student's name is updated, the FullName in credental with the matching id should be updated as well, preserving the synchronization", async () => {
+  const Fake_storage_credentials = {
+    _id: "fake-id1",
+    Username: "abc",
+    passwordHash: "xyz",
+    FullName: "lol",
+    Major: "CS",
+    role: "student",
+  };
+  service.updateById.mockImplementationOnce((id, data) => {
+    if (id !== Fake_storage_credentials._id) return null;
+    Fake_storage_credentials.FullName = data.FullName;
+    Fake_storage_credentials.Major = data.Major;
+    return Fake_storage_credentials;
+  });
+
+  repo.getAll.mockReturnValueOnce([
+    {
+      _id: "fake-id1",
+      name: "lol",
+      major: "CS",
+    },
+  ]);
+  repo.findById.mockReturnValueOnce({
+    _id: "fake-id1",
+    name: "lol",
+    major: "CS",
+  });
+  repo.updateById.mockResolvedValueOnce({
+    _id: "fake-id1",
+    name: "abc",
+    major: "Math",
+  });
+
+  const test_user = { id: "fake-id2", role: "admin" };
+  const res = await updateStudent(
+    "fake-id1",
+    { name: "abc", major: "Math" },
+    test_user,
+  );
+  expect(Fake_storage_credentials).toEqual({
+    _id: "fake-id1",
+    Username: "abc",
+    passwordHash: "xyz",
+    FullName: "abc",
+    Major: "Math",
+    role: "student",
+  });
+});
+
+test("when the student's name is updated and there is no such credental with the matching id, updateStudent should reject even if the student still exists (ghost account)", async () => {
+  const Fake_storage_credentials = {
+    _id: "fake-id2",
+    Username: "abc",
+    passwordHash: "xyz",
+    FullName: "lol",
+    Major: "CS",
+    role: "student",
+  };
+  service.updateById.mockImplementationOnce((id, data) => {
+    if (id !== Fake_storage_credentials._id) return null;
+    Fake_storage_credentials.FullName = data.FullName;
+    Fake_storage_credentials.Major = data.Major;
+    return Fake_storage_credentials;
+  });
+
+  repo.getAll.mockReturnValueOnce([
+    {
+      _id: "fake-id1",
+      name: "lol",
+      major: "CS",
+    },
+  ]);
+  repo.findById.mockReturnValueOnce({
+    _id: "fake-id1",
+    name: "lol",
+    major: "CS",
+  });
+  repo.updateById.mockResolvedValueOnce({
+    _id: "fake-id1",
+    name: "abc",
+    major: "Math",
+  });
+
+  const test_user = { id: "fake-id2", role: "admin" };
+  const res = await updateStudent(
+    "fake-id1",
+    { name: "abc", major: "Math" },
+    test_user,
+  );
+  expect(res.ok).toBe(false);
+  expect(res.error.status).toBe(500);
+  expect(Fake_storage_credentials).toEqual({
+    _id: "fake-id2",
+    Username: "abc",
+    passwordHash: "xyz",
+    FullName: "lol",
+    Major: "CS",
+    role: "student",
+  });
+});
 //end of test for updateStudent
 
 //start of deleteStudent test
@@ -472,6 +582,89 @@ test("deleteStudent should reject if admin is deleting their own record", async 
   expect(res.ok).toBe(false);
   expect(res.error.status).toBe(403);
   expect(res.error.message).toBe("Admin record cannot be deleted.");
+});
+
+test("when the student is deleted, the credental with the matching id should be deleted as well, preserving the synchronization", async () => {
+  const Fake_storage_credentials = [
+    {
+      _id: "fake-id1",
+      Username: "abc",
+      passwordHash: "xyz",
+      FullName: "lol",
+      Major: "CS",
+      role: "student",
+    },
+  ];
+  service.removeById.mockImplementationOnce((id) => {
+    if (id !== Fake_storage_credentials[0]._id) return null;
+    const credential = Fake_storage_credentials.pop();
+    return credential;
+  });
+
+  repo.getAll.mockReturnValueOnce([
+    {
+      _id: "fake-id1",
+      name: "lol",
+      major: "CS",
+    },
+  ]);
+  repo.findById.mockReturnValueOnce({
+    _id: "fake-id1",
+    name: "lol",
+    major: "CS",
+  });
+
+  const test_user = { id: "fake-id", role: "admin" };
+  const res = await deleteStudent("fake-id1", test_user);
+
+  expect(Fake_storage_credentials).toEqual([]);
+});
+
+test("when the student is deleted and there is no such credental with the matching id, deleteStudent should reject even when the student exists (ghost account)", async () => {
+  const Fake_storage_credentials = [
+    {
+      _id: "fake-id2",
+      Username: "abc",
+      passwordHash: "xyz",
+      FullName: "lol",
+      Major: "CS",
+      role: "student",
+    },
+  ];
+  service.removeById.mockImplementationOnce((id) => {
+    if (id !== Fake_storage_credentials[0]._id) return null;
+    const credential = Fake_storage_credentials.pop();
+    return credential;
+  });
+
+  repo.getAll.mockReturnValueOnce([
+    {
+      _id: "fake-id1",
+      name: "lol",
+      major: "CS",
+    },
+  ]);
+  repo.findById.mockReturnValueOnce({
+    _id: "fake-id1",
+    name: "lol",
+    major: "CS",
+  });
+
+  const test_user = { id: "fake-id", role: "admin" };
+  const res = await deleteStudent("fake-id1", test_user);
+
+  expect(Fake_storage_credentials).toEqual([
+    {
+      _id: "fake-id2",
+      Username: "abc",
+      passwordHash: "xyz",
+      FullName: "lol",
+      Major: "CS",
+      role: "student",
+    },
+  ]);
+  expect(res.ok).toBe(false);
+  expect(res.error.status).toBe(500);
 });
 
 //end of deleteStudent test
